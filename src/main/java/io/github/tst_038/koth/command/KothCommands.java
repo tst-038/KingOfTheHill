@@ -18,6 +18,7 @@ import io.github.tst_038.minigami.api.message.MessageEditor;
 import io.github.tst_038.minigami.api.message.Messages;
 import io.github.tst_038.koth.ledger.Wallet;
 import io.github.tst_038.koth.message.StatusResolver;
+import io.github.tst_038.koth.round.HoldEnd;
 import io.github.tst_038.koth.round.Joining;
 import io.github.tst_038.koth.round.KothRuntime;
 import io.github.tst_038.koth.setup.KothSetup;
@@ -215,7 +216,7 @@ public final class KothCommands {
     }
 
     private void leave(Player player) {
-        if (!sendOut.send(player, "leave.done")) {
+        if (!sendOut.send(player, HoldEnd.LEFT, "leave.done")) {
             messages.send(player, "leave.not-there");
         }
     }
@@ -225,7 +226,7 @@ public final class KothCommands {
     /** Sends each player out of the KOTH world; one summary for several. */
     private void kick(CommandSender sender, List<Player> players) {
         PlayerTargets.each(messages, sender, players, (feedback, player) -> {
-            var kicked = sendOut.send(player, "kick.kicked");
+            var kicked = sendOut.send(player, HoldEnd.KICKED, "kick.kicked");
             messages.send(feedback, kicked ? "kick.done" : "kick.not-there", Placeholder.unparsed("player", player.getName()));
             return kicked;
         }, "kick.none", "kick.several");

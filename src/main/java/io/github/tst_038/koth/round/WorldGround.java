@@ -4,8 +4,8 @@ import io.github.tst_038.minigami.api.region.DyedBlocks;
 import io.github.tst_038.koth.config.KothConfig;
 import io.github.tst_038.koth.ledger.Wallet;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Predicate;
 import org.bukkit.DyeColor;
 import org.bukkit.Server;
 import org.bukkit.World;
@@ -22,16 +22,16 @@ final class WorldGround implements Ground {
     private final DyedBlocks colours;
     private final Announcer announcer;
     private final Wallet wallet;
-    private final Predicate<UUID> mayPlay;
+    private final Joining joining;
 
-    WorldGround(Server server, KothConfig config, Announcer announcer, Wallet wallet, Predicate<UUID> mayPlay) {
+    WorldGround(Server server, KothConfig config, Announcer announcer, Wallet wallet, Joining joining) {
         this.server = server;
         this.world = config.world();
-        this.watcher = new PointWatcher(config.point().region(), mayPlay);
+        this.watcher = new PointWatcher(config.point().region(), joining::mayPlay);
         this.colours = DyedBlocks.scan(config.point().colourBox(), DyedBlocks.DYED);
         this.announcer = announcer;
         this.wallet = wallet;
-        this.mayPlay = mayPlay;
+        this.joining = joining;
     }
 
     @Override
@@ -40,9 +40,21 @@ final class WorldGround implements Ground {
     }
 
     @Override
-    public boolean holderHere(UUID player) {
+    public Optional<HoldEnd> gone(UUID player) {
         var online = server.getPlayer(player);
-        return online != null && online.getWorld().equals(world) && mayPlay.test(player);
+        if (online == null) {
+            return Optional.of(HoldEnd.QUIT);
+        }
+        if (joining.inMatch(player)) {
+            return Optional.of(HoldEnd.MATCH_JOINED);
+        }
+        if (joining.banned(player)) {
+            return Optional.of(HoldEnd.BANNED);
+        }
+        if (!online.getWorld().equals(world)) {
+            return Optional.of(HoldEnd.WORLD_CHANGED);
+        }
+        return Optional.empty();
     }
 
     @Override

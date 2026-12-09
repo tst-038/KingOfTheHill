@@ -29,22 +29,28 @@ public final class Hill {
      * @param onPoint the players standing on the hill, each once
      */
     public HillTick tick(List<UUID> onPoint) {
+        var previous = capture.owner();
+        var held = heldSeconds;
         if (capture.tick(onPoint)) {
             heldSeconds = 0;
-            return new HillTick(capture.owner(), Optional.empty(), 0);
+            var overtaken = previous.map(holder -> new Hold(holder, held));
+            return new HillTick(capture.owner(), overtaken, Optional.empty(), 0);
         }
-        if (capture.owner().isEmpty()) {
+        if (previous.isEmpty()) {
             return HillTick.NOTHING;
         }
         return ++heldSeconds % scoring.everySeconds() == 0
-                ? new HillTick(Optional.empty(), capture.owner(), scoring.points())
+                ? new HillTick(Optional.empty(), Optional.empty(), previous, scoring.points())
                 : HillTick.NOTHING;
     }
 
-    /** The holder is gone: the hill is free again. */
-    public void drop() {
+    /** The holder is gone: the hill is free again, and the hold that ended is returned if there was one. */
+    public Optional<Hold> drop() {
+        var previous = capture.owner();
+        var held = heldSeconds;
         capture = new Capture<>(captureSeconds, true);
         heldSeconds = 0;
+        return previous.map(holder -> new Hold(holder, held));
     }
 
     public Optional<UUID> holder() {

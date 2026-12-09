@@ -1,6 +1,7 @@
 package io.github.tst_038.koth.round;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.bukkit.DyeColor;
 
@@ -10,8 +11,8 @@ interface Ground {
     /** The players who count as standing on the hill right now, each once. */
     List<UUID> onPoint();
 
-    /** Whether the player is still where holding the hill is allowed: online, in the KOTH world, not in a match and not banned. */
-    boolean holderHere(UUID player);
+    /** Why the holder may no longer hold the hill, or empty while they may. */
+    Optional<HoldEnd> gone(UUID player);
 
     String nameOf(UUID player);
 

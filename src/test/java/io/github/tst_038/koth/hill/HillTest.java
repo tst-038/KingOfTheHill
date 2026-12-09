@@ -31,7 +31,7 @@ class HillTest {
 
         var tick = ticks(1, A);
 
-        assertEquals(new HillTick(Optional.of(A), Optional.empty(), 0), tick);
+        assertEquals(new HillTick(Optional.of(A), Optional.empty(), Optional.empty(), 0), tick);
         assertEquals(Optional.of(A), hill.holder());
     }
 
@@ -40,9 +40,9 @@ class HillTest {
         ticks(3, A);
 
         assertEquals(HillTick.NOTHING, ticks(1));
-        assertEquals(new HillTick(Optional.empty(), Optional.of(A), 2), ticks(1));
+        assertEquals(new HillTick(Optional.empty(), Optional.empty(), Optional.of(A), 2), ticks(1));
         assertEquals(HillTick.NOTHING, ticks(1, A));
-        assertEquals(new HillTick(Optional.empty(), Optional.of(A), 2), ticks(1, A));
+        assertEquals(new HillTick(Optional.empty(), Optional.empty(), Optional.of(A), 2), ticks(1, A));
     }
 
     @Test
@@ -61,8 +61,18 @@ class HillTest {
 
         var tick = ticks(3, B);
 
-        assertEquals(new HillTick(Optional.of(B), Optional.empty(), 0), tick);
+        assertEquals(new HillTick(Optional.of(B), Optional.of(new Hold(A, 3)), Optional.empty(), 0), tick);
         assertEquals(HillTick.NOTHING, ticks(1));
+    }
+
+    @Test
+    void anOvertakeGivesTheOldHoldWithoutTheCaptureSecond() {
+        ticks(3, A);
+
+        var tick = ticks(3, B);
+
+        assertEquals(Optional.of(new Hold(A, 2)), tick.overtaken());
+        assertEquals(Optional.of(B), tick.captured());
     }
 
     @Test
@@ -82,6 +92,15 @@ class HillTest {
     @Test
     void aFreeHillEarnsNothing() {
         assertEquals(HillTick.NOTHING, ticks(10));
+    }
+
+    @Test
+    void droppingReturnsTheHoldThatEnded() {
+        ticks(3, A);
+        ticks(2, A);
+
+        assertEquals(Optional.of(new Hold(A, 2)), hill.drop());
+        assertEquals(Optional.empty(), hill.drop());
     }
 
     @Test

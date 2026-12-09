@@ -13,8 +13,8 @@ import org.junit.jupiter.api.Test;
 /** The packages that hold KOTH's rules must stay free of Bukkit, so they can be tested without a server. */
 class PurePackagesTest {
 
-    private static final List<String> PURE = List.of("text", "schedule", "restriction", "hill", "ledger", "stats", "status");
-    private static final List<String> FORBIDDEN = List.of("org.bukkit", "io.papermc", "net.kyori", "me.clip", "io.github.tst_038.minigami.api");
+    private static final List<String> PURE = List.of("text", "schedule", "restriction", "hill", "standing", "ledger", "stats", "status");
+    private static final List<String> FORBIDDEN = List.of("org.bukkit", "io.papermc", "net.kyori", "me.clip", "io.github.tst_038.minigami.api", "io.github.tst_038.koth.api");
 
     @Test
     void purePackagesImportNothingPlatformSpecific() throws IOException {

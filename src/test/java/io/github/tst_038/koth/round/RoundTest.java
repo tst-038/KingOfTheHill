@@ -4,17 +4,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import io.github.tst_038.koth.hill.Hill;
+import io.github.tst_038.koth.hill.Hold;
 import io.github.tst_038.koth.hill.Scoring;
+import io.github.tst_038.koth.standing.Standing;
 import io.github.tst_038.koth.stats.KothStats;
 import io.github.tst_038.koth.stats.StatBuffer;
 import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
-import java.util.Set;
 import java.util.UUID;
 import java.util.random.RandomGenerator;
 import org.bukkit.DyeColor;
@@ -25,10 +26,10 @@ class RoundTest {
     private static final UUID ALICE = UUID.randomUUID();
     private static final UUID BOB = UUID.randomUUID();
 
-    /** A world where the listed players stand on the hill, and everyone in {@code here} may hold it. */
+    /** A world where the listed players stand on the hill, and everyone not in {@code gone} may hold it. */
     private static final class FakeGround implements Ground {
         List<UUID> onPoint = List.of();
-        final Set<UUID> here = new HashSet<>(Set.of(ALICE, BOB));
+        final Map<UUID, HoldEnd> gone = new HashMap<>();
         final List<String> told = new ArrayList<>();
         final List<DyeColor> painted = new ArrayList<>();
         long credited;
@@ -40,8 +41,8 @@ class RoundTest {
         }
 
         @Override
-        public boolean holderHere(UUID player) {
-            return here.contains(player);
+        public Optional<HoldEnd> gone(UUID player) {
+            return Optional.ofNullable(gone.get(player));
         }
 
         @Override
@@ -85,6 +86,10 @@ class RoundTest {
         }
     }
 
+    private static Round round(FakeGround ground) {
+        return new Round(new Hill(2, new Scoring(3, 1)), DyeColor.WHITE, ground, new StatBuffer(), RandomGenerator.getDefault());
+    }
+
     @Test
     void theBarShowsHowTheHillStands() {
         seconds(1);
@@ -109,7 +114,7 @@ class RoundTest {
     @Test
     void theHillIsPaintedNeutralAtTheStartAndTheEnd() {
         round.begin();
-        round.end();
+        round.end(RoundEnd.SCHEDULE);
 
         assertEquals(List.of(DyeColor.WHITE, DyeColor.WHITE), ground.painted);
     }
@@ -124,6 +129,93 @@ class RoundTest {
         assertEquals(List.of("captured Alice"), ground.told);
         assertEquals(1, ground.painted.size());
         assertEquals(Map.of(ALICE, Map.of(KothStats.CAPTURES, 1L)), stats.drain());
+    }
+
+    @Test
+    void aCaptureOnAFreeHillHasNoPreviousHolder() {
+        ground.onPoint = List.of(ALICE);
+        round.second();
+
+        assertEquals(List.of(new RoundEvent.Captured(ALICE, Optional.empty())), round.second());
+    }
+
+    @Test
+    void anOvertakeReleasesBeforeTheNewCapture() {
+        ground.onPoint = List.of(ALICE);
+        seconds(2);
+        ground.onPoint = List.of(BOB);
+        round.second();
+
+        assertEquals(List.of(
+                new RoundEvent.Released(new Hold(ALICE, 1), HoldEnd.OVERTAKEN),
+                new RoundEvent.Captured(BOB, Optional.of(ALICE))), round.second());
+    }
+
+    @Test
+    void everyGoneReasonPassesThrough() {
+        for (var why : HoldEnd.values()) {
+            var ground = new FakeGround();
+            var round = round(ground);
+            ground.onPoint = List.of(ALICE);
+            round.second();
+            round.second();
+            ground.onPoint = List.of();
+            ground.gone.put(ALICE, why);
+
+            assertEquals(List.of(new RoundEvent.Released(new Hold(ALICE, 0), why)), round.second(), why.toString());
+        }
+    }
+
+    @Test
+    void leavingReleasesOnlyTheHolder() {
+        ground.onPoint = List.of(ALICE);
+        seconds(2);
+
+        assertEquals(List.of(), round.leave(BOB, HoldEnd.KICKED));
+        assertEquals(List.of(new RoundEvent.Released(new Hold(ALICE, 0), HoldEnd.LEFT)), round.leave(ALICE, HoldEnd.LEFT));
+    }
+
+    @Test
+    void earnedEventsCarryTheRunningTotal() {
+        ground.onPoint = List.of(ALICE);
+        seconds(2);
+
+        assertEquals(List.of(new RoundEvent.Earned(ALICE, 3, 3)), round.second());
+        assertEquals(List.of(new RoundEvent.Earned(ALICE, 3, 6)), round.second());
+    }
+
+    @Test
+    void endingMidHoldReleasesBeforeTheRoundEnds() {
+        var ground = new FakeGround();
+        var round = new Round(new Hill(2, new Scoring(3, 10)), DyeColor.WHITE, ground, new StatBuffer(), RandomGenerator.getDefault());
+        ground.onPoint = List.of(ALICE);
+        round.second();
+        round.second();
+        ground.onPoint = List.of();
+        round.second();
+
+        assertEquals(List.of(
+                new RoundEvent.Released(new Hold(ALICE, 1), HoldEnd.ROUND_ENDED),
+                new RoundEvent.Ended(RoundEnd.SCHEDULE, List.of(new Standing(ALICE, 0, 1, 1)), Optional.empty())),
+                round.end(RoundEnd.SCHEDULE));
+    }
+
+    @Test
+    void anEmptyRoundEndsWithNoStandingsAndNoWinner() {
+        assertEquals(List.of(new RoundEvent.Ended(RoundEnd.SCHEDULE, List.of(), Optional.empty())), round.end(RoundEnd.SCHEDULE));
+    }
+
+    @Test
+    void aDeadHolderStillInTheWorldKeepsTheHill() {
+        var ground = new FakeGround();
+        var round = new Round(new Hill(2, new Scoring(3, 10)), DyeColor.WHITE, ground, new StatBuffer(), RandomGenerator.getDefault());
+        ground.onPoint = List.of(ALICE);
+        round.second();
+        round.second();
+        ground.onPoint = List.of();
+
+        assertEquals(List.of(), round.second());
+        assertEquals(Optional.of(ALICE), round.holder());
     }
 
     @Test
@@ -151,9 +243,11 @@ class RoundTest {
     void aHolderWhoIsGoneDropsTheHillAndEarnsNothingMore() {
         ground.onPoint = List.of(ALICE);
         seconds(2);
-        ground.here.remove(ALICE);
+        ground.gone.put(ALICE, HoldEnd.QUIT);
         ground.onPoint = List.of();
-        seconds(3);
+
+        assertEquals(List.of(new RoundEvent.Released(new Hold(ALICE, 0), HoldEnd.QUIT)), round.second());
+        seconds(2);
 
         assertEquals(Optional.empty(), round.holder());
         assertEquals(Optional.empty(), round.holderName());
@@ -168,10 +262,10 @@ class RoundTest {
         ground.onPoint = List.of(ALICE);
         seconds(2);
 
-        round.leave(BOB);
+        round.leave(BOB, HoldEnd.KICKED);
         assertEquals(Optional.of(ALICE), round.holder());
 
-        round.leave(ALICE);
+        round.leave(ALICE, HoldEnd.KICKED);
         assertEquals(Optional.empty(), round.holder());
         assertEquals(List.of("captured Alice", "dropped Alice"), ground.told);
         assertEquals(DyeColor.WHITE, ground.painted.getLast());
