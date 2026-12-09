@@ -1,5 +1,6 @@
 package io.github.tst_038.koth.world;
 
+import io.github.tst_038.koth.round.HoldEnd;
 import io.github.tst_038.koth.round.KothBans;
 import io.github.tst_038.minigami.api.ban.MiniGamiPlayerBannedEvent;
 import java.util.concurrent.Executor;
@@ -39,7 +40,7 @@ public final class BanListener implements Listener {
     @EventHandler
     public void onBanned(MiniGamiPlayerBannedEvent event) {
         if (event.getBan().covers(KothBans.SCOPE)) {
-            event.getPlayer().ifPresent(player -> sendOut.send(player, "ban.sent-out"));
+            event.getPlayer().ifPresent(player -> sendOut.send(player, HoldEnd.BANNED, "ban.sent-out"));
         }
     }
 
@@ -47,7 +48,7 @@ public final class BanListener implements Listener {
     private void keepOutLater(Player player) {
         serverThread.execute(() -> {
             if (player.isOnline()) {
-                bans.of(player.getUniqueId()).ifPresent(ban -> sendOut.send(player, "ban.banned", bans.tags(ban)));
+                bans.of(player.getUniqueId()).ifPresent(ban -> sendOut.send(player, HoldEnd.BANNED, "ban.banned", bans.tags(ban)));
             }
         });
     }

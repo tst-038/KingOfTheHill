@@ -25,3 +25,5 @@ dependencyResolutionManagement {
         maven("https://repo.extendedclip.com/releases/")
     }
 }
+
+include("api")

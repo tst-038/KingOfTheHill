@@ -18,6 +18,7 @@ MiniGami's stats, leaderboards and placeholders under the game `koth`.
 - [Commands](#commands)
 - [Permissions](#permissions)
 - [Placeholders](#placeholders)
+- [Events for other plugins](#events-for-other-plugins)
 - [Building](#building)
 
 ## Requirements and installation
@@ -253,6 +254,113 @@ in MiniGami, so use its placeholders with the game `koth`:
 
 For example `%mg_weekly_top_koth_captures_1_name%` is who took the hill most often this week.
 
+## Events for other plugins
+
+KingOfTheHill fires synchronous events on the server thread, not cancellable, in `io.github.tst_038.koth.api`
+(`round`, `hill`, `shop` and `combat`). Getters that can be empty return `Optional`.
+
+| Event | Data |
+|---|---|
+| `KothRoundStartEvent` | `getRoundId()`, `getEnds()` (an `Instant`), `isForced()` (staff `/kotha start`) |
+| `KothRoundEndEvent` | `getRoundId()`, `getReason()`, `getStandings()` (ranked), `getWinnerId()` |
+| `KothHillCaptureEvent` | `getRoundId()`, `getPlayerId()`, `getPlayer()`, `getPreviousHolderId()` |
+| `KothHoldEndEvent` | `getRoundId()`, `getPlayerId()`, `getPlayer()`, `getHeldSeconds()`, `getReason()` |
+| `KothPointsEarnEvent` | `getRoundId()`, `getPlayerId()`, `getPlayer()`, `getPoints()` (this interval), `getRoundPoints()` (their total) |
+| `KothPurchaseEvent` | `getPlayer()`, `getEntryId()`, `getCost()`, `getBalance()` (after the spend) |
+| `KothDeathEvent` | `getRoundId()`, `getVictim()`, `getKiller()` |
+
+A hold ends because `OVERTAKEN` (another player took the hill), `LEFT` (`/koth leave`), `KICKED` (`/kotha kick`),
+`BANNED` (a `koth` ban, sent out or found at the next second), `QUIT` (went offline), `WORLD_CHANGED` (left the world
+another way), `MATCH_JOINED` (now in a MiniGami match) or `ROUND_ENDED`. A round ends on `SCHEDULE` (its window
+ended, or a `/kotha start` round's length ran out), `STOPPED` (`/kotha stop`) or `SHUTDOWN`. New reasons can be
+added in a minor version, so switch with a `default`.
+
+The promises:
+
+- Exactly one end per round start, with the same round id, and exactly one hold end per capture, before the round end.
+- Within a second: the hold end for another reason, the hold end for `OVERTAKEN`, the capture, then the points. At
+  round end: the hold end for `ROUND_ENDED`, then the round end. A listener that calls back into KOTH has its own
+  events queued after those already on their way. This order covers the round, hill and points events, not death or
+  purchase.
+- Held seconds count as owner, on or off the hill: the capture second counts 0, contested seconds count, and a dead
+  holder keeps the hill.
+- The winner is the top scorer if they have more than 0 points; it is empty on a tie or when nobody scored. The
+  standings are `KothStanding` records (id, points, captures, held seconds), sorted by points, held seconds,
+  captures, then player id.
+- A purchase fires only after its rewards are delivered: not for an unaffordable purchase, a refund or a partial
+  delivery. Admin `points give` and `points take` fire nothing.
+- `KothDeathEvent` fires exactly when KOTH counts a death, and its killer is present exactly when it counts a kill.
+
+There is no event every second while the hill is held, because nothing changes; use the points event, the
+placeholders or `/koth` for that. The points event carries no balance: MiniGami's wallet is written asynchronously, so
+the purchase event, raised after a spend, is the one that knows it. Plugins that depend on KingOfTheHill are disabled
+first on shutdown and miss the end events; treat a missing round end as an abandoned round.
+
+In `paper-plugin.yml`, name KingOfTheHill as a dependency, so it loads first and its classes are on your classpath:
+
+```yaml
+dependencies:
+  server:
+    KingOfTheHill:
+      load: BEFORE
+      required: false
+      join-classpath: true
+```
+
+Compile against the published api, with the same GitHub Packages credentials as [Building](#building):
+
+```kotlin
+repositories {
+    maven("https://maven.pkg.github.com/tst-038/KingOfTheHill") {
+        credentials {
+            username = providers.gradleProperty("GitHubPackagesUsername").orNull
+            password = providers.gradleProperty("GitHubPackagesPassword").orNull
+        }
+    }
+}
+
+dependencies {
+    compileOnly("io.github.tst-038:kingofthehill-api:1.2.0")
+}
+```
+
+Keep the listener in a class of its own and register it only when the plugin is there, so the class is never loaded
+without KingOfTheHill:
+
+```java
+if (getServer().getPluginManager().isPluginEnabled("KingOfTheHill")) {
+    getServer().getPluginManager().registerEvents(new KothBattlePass(pass), this);
+}
+```
+
+A battle pass that rewards taking the hill, holding it and earning on it:
+
+```java
+public final class KothBattlePass implements Listener {
+
+    private final BattlePass pass;
+
+    public KothBattlePass(BattlePass pass) {
+        this.pass = pass;
+    }
+
+    @EventHandler
+    public void onCapture(KothHillCaptureEvent event) {
+        event.getPlayer().ifPresent(player -> pass.addXp(player, 50));
+    }
+
+    @EventHandler
+    public void onHoldEnd(KothHoldEndEvent event) {
+        event.getPlayer().ifPresent(player -> pass.addXp(player, (int) event.getHeldSeconds()));
+    }
+
+    @EventHandler
+    public void onPoints(KothPointsEarnEvent event) {
+        event.getPlayer().ifPresent(player -> pass.addXp(player, (int) event.getPoints()));
+    }
+}
+```
+
 ## Building
 
 KingOfTheHill compiles against MiniGami's api. Every MiniGami release is on GitHub Packages; reading it needs a
@@ -267,4 +375,5 @@ To build against a MiniGami that isn't released yet, run `./gradlew publishToMav
 first; a local copy wins. The MiniGami version is set in `gradle/libs.versions.toml`.
 
 `./gradlew build` makes `build/libs/KingOfTheHill-<version>.jar`, and `./gradlew runServer` starts a test server
-with that MiniGami and PlaceholderAPI.
+with that MiniGami and PlaceholderAPI. `./gradlew publishToMavenLocal` here also publishes `kingofthehill-api` and
+`kingofthehill-plugin` to the local Maven repository.

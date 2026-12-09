@@ -112,7 +112,7 @@ public final class KothPlugin extends JavaPlugin {
                 }), getLogger());
 
         getServer().getPluginManager().registerEvents(new BalanceListener(wallet), this);
-        getServer().getPluginManager().registerEvents(new CombatListener(runtime, buffer, players), this);
+        getServer().getPluginManager().registerEvents(new CombatListener(runtime, buffer, players, getServer().getPluginManager()), this);
         getServer().getPluginManager().registerEvents(new RespawnListener(runtime::config), this);
         var sendOut = new SendOut(runtime::config, getServer(), runtime::leave, messages, serverThread);
         getServer().getPluginManager().registerEvents(new BanListener(bans, sendOut, serverThread), this);

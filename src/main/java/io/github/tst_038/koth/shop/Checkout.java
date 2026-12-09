@@ -1,5 +1,6 @@
 package io.github.tst_038.koth.shop;
 
+import io.github.tst_038.koth.api.shop.KothPurchaseEvent;
 import io.github.tst_038.koth.text.Numbers;
 import io.github.tst_038.minigami.api.message.Messages;
 import io.github.tst_038.minigami.api.presence.MiniGamiPlayers;
@@ -107,6 +108,7 @@ public final class Checkout {
                 return;
             }
             logger.info(name + " bought " + entry.id() + " for " + entry.cost() + " points");
+            server.getPluginManager().callEvent(new KothPurchaseEvent(buyer, entry.id(), entry.cost(), left.getAsLong()));
             messages.send(buyer, "shop.bought", Placeholder.component("entry", messages.parse(entry.name())),
                     Placeholder.unparsed("cost", Numbers.format(entry.cost())));
         }

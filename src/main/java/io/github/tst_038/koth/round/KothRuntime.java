@@ -35,6 +35,7 @@ public final class KothRuntime {
 
     private final Server server;
     private final Announcer announcer;
+    private final RoundNotifier notifier;
     private final Wallet wallet;
     private final MiniGamiStats miniGamiStats;
     private final Joining joining;
@@ -46,6 +47,7 @@ public final class KothRuntime {
     private KothConfig config;
     private Activations activations;
     private Round round;
+    private UUID roundId;
     private World roundWorld;
     private int secondsSinceFlush;
     private volatile KothStatus status = KothStatus.OFF;
@@ -54,6 +56,7 @@ public final class KothRuntime {
             Clock clock, RandomGenerator random, Consumer<LocalDateTime> onDismissed, Logger logger) {
         this.server = server;
         this.announcer = new Announcer(server, messages, joining, () -> config.joinLinkLifetime());
+        this.notifier = new RoundNotifier(server);
         this.wallet = wallet;
         this.miniGamiStats = miniGamiStats;
         this.joining = joining;
@@ -86,9 +89,9 @@ public final class KothRuntime {
         return Optional.ofNullable(config);
     }
 
-    /** The KOTH world while a round is on, which is when kills and deaths count. */
-    public Optional<World> activeWorld() {
-        return round == null ? Optional.empty() : Optional.of(roundWorld);
+    /** The round that is on, which is when kills and deaths count. */
+    public Optional<ActiveRound> activeRound() {
+        return round == null ? Optional.empty() : Optional.of(new ActiveRound(roundId, roundWorld));
     }
 
     /** What KOTH is doing, as of the last second; safe to read from any thread. */
@@ -102,9 +105,9 @@ public final class KothRuntime {
             return;
         }
         var now = LocalDateTime.now(clock);
-        activations.tick(now, new Situation(server.getOnlinePlayers().size())).forEach(this::handle);
+        activations.tick(now, new Situation(server.getOnlinePlayers().size())).forEach(event -> handle(event, false));
         if (round != null) {
-            round.second();
+            notifier.round(roundId, round.second());
             if (++secondsSinceFlush >= STATS_FLUSH_SECONDS) {
                 flush();
             }
@@ -130,54 +133,60 @@ public final class KothRuntime {
 
     /** Acts on a staff change at once, and shows it without waiting for the next second. */
     private boolean forced(Optional<ActivationEvent> event) {
-        event.ifPresent(this::handle);
+        event.ifPresent(activated -> handle(activated, true));
         event.ifPresent(ignored -> publish(LocalDateTime.now(clock)));
         return event.isPresent();
     }
 
     /** The player is being sent out of the KOTH world: they drop the hill if they hold it. */
-    public void leave(UUID player) {
+    public void leave(UUID player, HoldEnd why) {
         if (round != null) {
-            round.leave(player);
+            notifier.round(roundId, round.leave(player, why));
         }
     }
 
     /** The plugin is going down: ends the round quietly and hands over the last stats. Call while MiniGami is still enabled. */
     public void shutdown() {
         if (round != null) {
-            round.end();
+            var id = roundId;
+            var events = round.end(RoundEnd.SHUTDOWN);
             round = null;
+            notifier.round(id, events);
         }
         flush();
     }
 
-    private void handle(ActivationEvent event) {
+    private void handle(ActivationEvent event, boolean byStaff) {
         switch (event) {
             case ActivationEvent.Warning warning -> announcer.warning(warning.before(), warning.start());
             case ActivationEvent.Waiting waiting -> announcer.waiting(waiting.window(), waiting.refusal());
             case ActivationEvent.Skipped skipped -> logger.info("KOTH was skipped, as no start was allowed before its window ended: " + announcer.reason(skipped.refusal()));
             case ActivationEvent.Cancelled ignored -> { }
-            case ActivationEvent.Started started -> begin(started);
-            case ActivationEvent.Ended ignored -> finish();
+            case ActivationEvent.Started started -> begin(started, byStaff);
+            case ActivationEvent.Ended ignored -> finish(byStaff ? RoundEnd.STOPPED : RoundEnd.SCHEDULE);
         }
     }
 
-    private void begin(ActivationEvent.Started started) {
+    private void begin(ActivationEvent.Started started, boolean byStaff) {
+        roundId = UUID.randomUUID();
         roundWorld = config.world();
-        var ground = new WorldGround(server, config, announcer, wallet, joining::mayPlay);
+        var ground = new WorldGround(server, config, announcer, wallet, joining);
         round = new Round(new Hill(config.point().captureSeconds(), config.scoring()), config.point().neutral(), ground, buffer, random);
         round.begin();
         secondsSinceFlush = 0;
         announcer.started(started.window());
+        notifier.started(roundId, started.window().end().atZone(clock.getZone()).toInstant(), byStaff);
     }
 
-    private void finish() {
+    private void finish(RoundEnd why) {
         if (round == null) {
             return;
         }
-        round.end();
+        var id = roundId;
+        var events = round.end(why);
         round = null;
         announcer.ended();
+        notifier.round(id, events);
         flush();
     }
 

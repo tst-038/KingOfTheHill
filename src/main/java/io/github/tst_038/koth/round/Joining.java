@@ -50,7 +50,17 @@ public final class Joining {
 
     /** Whether the player counts on the hill: not in a MiniGami match nor banned from KOTH. */
     public boolean mayPlay(UUID player) {
-        return !players.isInMatch(player) && bans.of(player).isEmpty();
+        return !inMatch(player) && !banned(player);
+    }
+
+    /** Whether the player is in a MiniGami match. */
+    public boolean inMatch(UUID player) {
+        return players.isInMatch(player);
+    }
+
+    /** Whether a KOTH ban keeps the player out. */
+    public boolean banned(UUID player) {
+        return bans.of(player).isPresent();
     }
 
     /** For the chat link, which anyone online can click, so the permission is asked here. */

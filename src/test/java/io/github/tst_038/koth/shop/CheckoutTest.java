@@ -1,12 +1,16 @@
 package io.github.tst_038.koth.shop;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.tst_038.minigami.api.item.ItemLook;
 import io.github.tst_038.minigami.api.message.Messages;
 import io.github.tst_038.minigami.api.reward.Reward;
 import io.github.tst_038.minigami.core.storage.Migrations;
 import io.github.tst_038.minigami.core.storage.SqliteStorage;
+import io.github.tst_038.koth.api.shop.KothPurchaseEvent;
 import io.github.tst_038.koth.ledger.Balances;
 import io.github.tst_038.koth.ledger.PointsLedger;
 import io.github.tst_038.koth.ledger.Wallet;
@@ -30,6 +34,8 @@ import org.bukkit.Material;
 import org.bukkit.Server;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
+import org.bukkit.plugin.PluginManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +53,7 @@ class CheckoutTest {
     private final Set<UUID> inMatch = new java.util.HashSet<>();
     private final List<String> given = new ArrayList<>();
     private final List<String> told = new ArrayList<>();
+    private final List<Event> events = new ArrayList<>();
     private boolean online = true;
     private Set<String> permissions = Set.of();
     private Checkout checkout;
@@ -88,11 +95,23 @@ class CheckoutTest {
                 });
     }
 
+    private PluginManager pluginManager() {
+        return (PluginManager) Proxy.newProxyInstance(PluginManager.class.getClassLoader(),
+                new Class<?>[] {PluginManager.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "callEvent" -> {
+                        events.add((Event) args[0]);
+                        yield null;
+                    }
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+    }
+
     /** Finds Alice by her id, while she is online. */
     private Server server() {
         return (Server) Proxy.newProxyInstance(Server.class.getClassLoader(), new Class<?>[] {Server.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "getPlayer" -> online && ALICE.equals(args[0]) ? alice : null;
+                    case "getPluginManager" -> pluginManager();
                     default -> throw new UnsupportedOperationException(method.getName());
                 });
     }
@@ -136,12 +155,26 @@ class CheckoutTest {
     }
 
     @Test
+    void aDeliveredPurchaseFiresOneEventWithTheRemainingBalance() {
+        checkout.buy(alice, entry(60, reward("one", false), reward("two", false)));
+
+        assertEquals(40, pointsAfterSettling());
+        assertEquals(1, events.size());
+        var event = assertInstanceOf(KothPurchaseEvent.class, events.getFirst());
+        assertSame(alice, event.getPlayer());
+        assertEquals("thing", event.getEntryId());
+        assertEquals(60, event.getCost());
+        assertEquals(40, event.getBalance());
+    }
+
+    @Test
     void tooFewPointsTakeNothingAndGiveNothing() {
         checkout.buy(alice, entry(101, reward("one", false)));
 
         assertEquals(100, pointsAfterSettling());
         assertEquals(List.of(), given);
         assertEquals(true, told.getFirst().contains("you have 100 points"), told.getFirst());
+        assertTrue(events.isEmpty());
     }
 
     @Test
@@ -151,6 +184,7 @@ class CheckoutTest {
         assertEquals(100, pointsAfterSettling());
         assertEquals(List.of(), given);
         assertEquals(true, told.getLast().contains("you kept your points"), told.getLast());
+        assertTrue(events.isEmpty());
     }
 
     @Test
@@ -160,6 +194,7 @@ class CheckoutTest {
         assertEquals(40, pointsAfterSettling());
         assertEquals(List.of("one"), given);
         assertEquals(true, told.getLast().contains("Part of it couldn't be given"), told.getLast());
+        assertTrue(events.isEmpty());
     }
 
     @Test
@@ -170,6 +205,7 @@ class CheckoutTest {
 
         assertEquals(100, pointsAfterSettling());
         assertEquals(List.of(), given);
+        assertTrue(events.isEmpty());
     }
 
     @Test
@@ -180,6 +216,7 @@ class CheckoutTest {
 
         assertEquals(100, pointsAfterSettling());
         assertEquals(List.of(), given);
+        assertTrue(events.isEmpty());
     }
 
     @Test
@@ -190,6 +227,7 @@ class CheckoutTest {
 
         assertEquals(100, pointsAfterSettling());
         assertEquals(List.of(), given);
+        assertTrue(events.isEmpty());
     }
 
     @Test
